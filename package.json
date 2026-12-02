@@ -1,7 +1,7 @@
 {
   "name": "mega-bat-rush",
   "version": "1.0.0",
-  "description": "",
+  "description": "3D infinite-progression arcade baseball game built with TypeScript, Three.js, Vite, and Netlify Functions.",
   "main": "index.js",
   "type": "module",
   "scripts": {
