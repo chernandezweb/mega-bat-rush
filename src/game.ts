@@ -12,6 +12,7 @@ import {
   RivalChallenge,
   saveGame,
   WALLS,
+  WeatherTheme,
 } from './state';
 import { GameWorld } from './world';
 import { sound } from './audio';
@@ -111,6 +112,7 @@ export class BaseballGame {
     this.rival = rival;
     this.cb = cb;
     this.world = new GameWorld(canvas, save);
+    this.world.setWeatherTheme(save.weatherTheme || 'sunny');
     this.world.updateRivalFlag(rival);
     sound.enabled = save.soundEnabled;
     sound.setMusicEnabled(save.musicEnabled);
@@ -137,6 +139,12 @@ export class BaseballGame {
     this.world.applyAppearance(this.save);
     this.world.updateBestFlag(this.save.bestDistance);
     this.world.syncWalls(this.save);
+  }
+
+  public setWeatherTheme(theme: WeatherTheme): void {
+    this.save.weatherTheme = theme;
+    this.world.setWeatherTheme(theme);
+    saveGame(this.save);
   }
 
   public getSwingsUntilBoss(): number {
@@ -302,6 +310,10 @@ export class BaseballGame {
       qualityMult = 1.28;
       launchAngleDeg = 35;
       this.save.combo += 1;
+      this.save.perfectStreak += 1;
+      if (this.save.perfectStreak > this.save.bestStreak) {
+        this.save.bestStreak = this.save.perfectStreak;
+      }
       this.save.totalPerfects += 1;
       this.recordMissionProgress('perfects', 1);
       this.hitstopTimer = 0.085;
@@ -309,21 +321,35 @@ export class BaseballGame {
       this.fovPunch = -9;
       this.ballScale.set(0.72, 0.72, 1.5);
       this.cb.onCallout(
-        this.save.combo > 1 ? `${t('perfect')} 🔥x${this.save.combo}` : t('perfect'),
+        this.save.perfectStreak >= 2 ? `${t('perfect')} 🔥x${this.save.perfectStreak}` : t('perfect'),
         '#facc15',
         true
       );
+      if (this.save.perfectStreak >= 3) {
+        sound.playStreakFanfare();
+      }
       this.world.triggerShockwave(this.ballPos, 0xfacc15);
       this.world.spawnBurst(this.ballPos, 0xfacc15, 24, 12);
     } else if (diff <= (0.115 + batSweetAdd * 0.65) * sweetMult) {
       this.hitQuality = 'GREAT';
       qualityMult = 1.06;
       launchAngleDeg = 31;
+      this.save.perfectStreak += 1;
+      if (this.save.perfectStreak > this.save.bestStreak) {
+        this.save.bestStreak = this.save.perfectStreak;
+      }
       this.hitstopTimer = 0.045;
       this.addTrauma(0.48);
       this.fovPunch = -4.5;
       this.ballScale.set(0.8, 0.8, 1.35);
-      this.cb.onCallout(t('great'), '#38bdf8', true);
+      this.cb.onCallout(
+        this.save.perfectStreak >= 2 ? `${t('great')} 🔥x${this.save.perfectStreak}` : t('great'),
+        '#38bdf8',
+        true
+      );
+      if (this.save.perfectStreak >= 3) {
+        sound.playStreakFanfare();
+      }
       this.world.triggerShockwave(this.ballPos, 0x38bdf8);
       this.world.spawnBurst(this.ballPos, 0x38bdf8, 16, 9);
     } else if (diff <= (0.24 + batSweetAdd) * sweetMult) {
@@ -331,6 +357,7 @@ export class BaseballGame {
       qualityMult = 0.84;
       launchAngleDeg = 26;
       this.save.combo = 0;
+      this.save.perfectStreak = 0;
       this.hitstopTimer = 0.02;
       this.addTrauma(0.28);
       this.ballScale.set(0.88, 0.88, 1.2);
@@ -341,6 +368,7 @@ export class BaseballGame {
       qualityMult = 0.55;
       launchAngleDeg = 20;
       this.save.combo = 0;
+      this.save.perfectStreak = 0;
       this.hitstopTimer = 0;
       this.addTrauma(0.16);
       this.cb.onCallout(this.pitchProgress < 0.88 ? t('early') : t('late'), '#fb923c', false);
@@ -376,7 +404,10 @@ export class BaseballGame {
 
     const activeSet = getActiveGearSet(this.save);
     const equipPower =
-      1 + (batItem.powerBonus || 0) + (helmetItem.powerBonus || 0) + (activeSet?.id === 'cosmic' ? 0.12 : 0);
+      1 +
+      (batItem.powerBonus || 0) +
+      (helmetItem.powerBonus || 0) +
+      (activeSet?.id === 'cosmic' ? 0.12 : activeSet?.id === 'dragon' ? 0.14 : 0);
     const upgradeFactor = 1 + (this.save.batLevel - 1) * 0.065 + (this.save.muscleLevel - 1) * 0.08;
     const comboBonus = 1 + Math.min(0.28, this.save.combo * 0.04);
     const fireballBonus = this.runActivePowerups.fireball ? 1.22 : 1.0;
@@ -421,6 +452,8 @@ export class BaseballGame {
   private handleMiss(label: string): void {
     this.hitQuality = 'MISS';
     this.save.combo = 0;
+    this.save.perfectStreak = 0;
+    saveGame(this.save);
     this.world.targetRing.visible = false;
     this.world.ball.visible = true;
     sound.playMiss();
@@ -463,11 +496,12 @@ export class BaseballGame {
 
     const gearCoinMult =
       (1 + (batItem.coinBonus || 0) + (helmetItem.coinBonus || 0)) *
-      (activeSet?.id === 'midas' ? 1.45 : 1.0);
+      (activeSet?.id === 'midas' ? 1.45 : activeSet?.id === 'dragon' ? 1.55 : 1.0);
     const wallCoinMult = getWallCoinMultiplier(this.save);
     const incomeMult = getIncomeMultiplier(this.save.incomeLevel);
     const qualityBonus =
       this.hitQuality === 'PERFECT' ? 1.38 : this.hitQuality === 'GREAT' ? 1.14 : 1.0;
+    const streakCoinMult = 1 + Math.min(0.5, this.save.perfectStreak * 0.1);
     const bossOrGoldenMult = this.currentBoss
       ? this.currentBoss.coinMult
       : this.pitchIsGolden
@@ -475,7 +509,15 @@ export class BaseballGame {
       : 1.0;
 
     const baseCoins = Math.round(
-      distance * 0.42 * incomeMult * gearCoinMult * wallCoinMult * league.coinMult * qualityBonus * bossOrGoldenMult
+      distance *
+        0.42 *
+        incomeMult *
+        gearCoinMult *
+        wallCoinMult *
+        league.coinMult *
+        qualityBonus *
+        streakCoinMult *
+        bossOrGoldenMult
     );
     const coinsEarned = Math.max(10, baseCoins + this.bonusCoins);
 
@@ -831,6 +873,40 @@ export class BaseballGame {
         }
       }
 
+      // ===== AERIAL TARGETS (Hot Air Balloons & Golden Boost Hoops) =====
+      const aerialHit = this.world.checkAerialHits(this.ballPos, 0.22);
+      if (aerialHit) {
+        this.bonuses += 1;
+        this.save.totalBonuses += 1;
+        this.recordMissionProgress('bonuses', 1);
+        this.boostHitsThisRun += 1;
+        const decay = Math.pow(0.75, this.boostHitsThisRun - 1);
+
+        if (aerialHit.kind === 'balloon') {
+          this.save.balloonsPopped += 1;
+          this.ballVel.y = Math.min(18, Math.max(10 * decay, this.ballVel.y + 8.5 * decay));
+          this.ballVel.z = Math.max(-this.maxRunSpeed, this.ballVel.z - 6.0 * decay);
+          const balloonCoins = Math.round((28 + this.save.incomeLevel * 12) * league.coinMult);
+          this.bonusCoins += balloonCoins;
+          this.addTrauma(0.5);
+          this.ballScale.set(1.3, 0.72, 1.3);
+          sound.playBalloonPop();
+          this.cb.onCallout(`${t('balloonPop')} +${balloonCoins}🪙`, '#f472b6', true);
+        } else if (aerialHit.kind === 'hoop') {
+          this.save.hoopsHit += 1;
+          const hoopSpeedCap = this.maxRunSpeed * 1.05;
+          this.ballVel.y = Math.min(15, Math.max(this.ballVel.y + 4.5 * decay, 7 * decay));
+          this.ballVel.z = Math.max(-hoopSpeedCap, this.ballVel.z - 9.5 * decay);
+          const hoopCoins = Math.round((35 + this.save.incomeLevel * 15) * league.coinMult);
+          this.bonusCoins += hoopCoins;
+          this.addTrauma(0.45);
+          this.fovPunch = -6;
+          this.ballScale.set(0.76, 0.76, 1.42);
+          sound.playHoopBoost();
+          this.cb.onCallout(`${t('hoopBoost')} +${hoopCoins}🪙`, '#facc15', true);
+        }
+      }
+
       // Ball, squash-and-stretch spring recovery & shadow
       this.ballScale.lerp(new THREE.Vector3(1, 1, 1), Math.min(1, dt * 11));
       this.world.ball.scale.copy(this.ballScale);
@@ -840,7 +916,11 @@ export class BaseballGame {
       const shadowScale = Math.max(0.35, 1.15 - this.ballPos.y * 0.045);
       this.world.ballShadow.scale.setScalar(shadowScale);
 
-      this.world.updateTrail(this.ballPos, this.save.equippedTrail === 'trail_rainbow', this.elapsed);
+      this.world.updateTrail(
+        this.ballPos,
+        this.save.equippedTrail === 'trail_rainbow' || this.save.equippedTrail === 'trail_fireworks',
+        this.elapsed
+      );
       this.world.ensureChunksAround(this.ballPos.z, !!this.runActivePowerups.superbounce);
 
       const dist = Math.max(0, Math.round(-this.ballPos.z));
@@ -888,8 +968,9 @@ export class BaseballGame {
       this.world.updateEffects(dt, this.elapsed, this.ballPos.z);
 
       const incomeMult = getIncomeMultiplier(this.save.incomeLevel);
+      const streakMult = 1 + Math.min(0.5, this.save.perfectStreak * 0.1);
       const liveCoins =
-        Math.round(dist * 0.42 * incomeMult * league.coinMult * (this.pitchIsGolden ? 2.2 : 1)) +
+        Math.round(dist * 0.42 * incomeMult * league.coinMult * streakMult * (this.pitchIsGolden ? 2.2 : 1)) +
         this.bonusCoins;
       const biome = this.world.getBiomeInfo(dist);
       this.cb.onFlightUpdate(dist, Math.round(speed * 2.237), biome.name, liveCoins);

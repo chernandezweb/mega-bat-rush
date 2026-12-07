@@ -567,6 +567,139 @@ class SoundEngine {
     });
     this.vibrate([20, 20, 45]);
   }
+
+  public playBalloonPop(): void {
+    if (!this.enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    // Layer 1: Crisp rubber snap transient
+    const snap = ctx.createBufferSource();
+    snap.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(this.jitter(1650, 0.08), now);
+    bp.frequency.exponentialRampToValueAtTime(420, now + 0.065);
+    bp.Q.value = 1.9;
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.75, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+    snap.connect(bp).connect(sg).connect(this.out());
+    if (this.reverbSend) sg.connect(this.reverbSend);
+    snap.start(now, Math.random() * 0.3, 0.085);
+
+    // Layer 2: Playful hollow air-pop thump
+    const pop = ctx.createOscillator();
+    const pg = ctx.createGain();
+    pop.type = 'sine';
+    pop.frequency.setValueAtTime(this.jitter(440, 0.06), now);
+    pop.frequency.exponentialRampToValueAtTime(92, now + 0.06);
+    pg.gain.setValueAtTime(0.42, now);
+    pg.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    pop.connect(pg).connect(this.out());
+    pop.start(now);
+    pop.stop(now + 0.08);
+
+    // Layer 3: Sparkly confetti reward chime
+    this.playBellNote(ctx, this.jitter(1046.5, 0.04), now + 0.035, 0.22, 0.14, 0.4);
+    this.playBellNote(ctx, this.jitter(1318.51, 0.04), now + 0.08, 0.26, 0.15, 0.45);
+    this.vibrate(18);
+  }
+
+  public playHoopBoost(): void {
+    if (!this.enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    // Layer 1: Aerodynamic turbo whoosh
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 2.2;
+    bp.frequency.setValueAtTime(420, now);
+    bp.frequency.exponentialRampToValueAtTime(2800, now + 0.18);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.001, now);
+    ng.gain.linearRampToValueAtTime(0.42, now + 0.05);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    src.connect(bp).connect(ng).connect(this.out());
+    if (this.reverbSend) ng.connect(this.reverbSend);
+    src.start(now, Math.random() * 0.3, 0.26);
+
+    // Layer 2: Rising turbine energy sweep
+    const sweep = ctx.createOscillator();
+    const swg = ctx.createGain();
+    sweep.type = 'triangle';
+    sweep.frequency.setValueAtTime(329.63, now);
+    sweep.frequency.exponentialRampToValueAtTime(987.77, now + 0.19);
+    swg.gain.setValueAtTime(0.24, now);
+    swg.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
+    sweep.connect(swg).connect(this.out());
+    if (this.reverbSend) swg.connect(this.reverbSend);
+    sweep.start(now);
+    sweep.stop(now + 0.24);
+
+    // Layer 3: Golden boost ring triad shimmer
+    [880, 1174.66, 1567.98].forEach((f, idx) => {
+      this.playBellNote(ctx, f, now + 0.02 + idx * 0.038, 0.3, 0.15, 0.5);
+    });
+    this.vibrate([15, 12, 28]);
+  }
+
+  public playStreakFanfare(): void {
+    if (!this.enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    this.duckMusic(0.45);
+    const now = ctx.currentTime;
+
+    // Classic upbeat stadium organ / horn rally riff (D5 -> F#5 -> A5 -> D6)
+    const notes = [587.33, 739.99, 880.0, 1174.66];
+    notes.forEach((f, i) => {
+      const t = now + i * 0.068;
+      const dur = i === notes.length - 1 ? 0.44 : 0.18;
+      this.playBellNote(ctx, f, t, dur, 0.16, 0.5);
+
+      // Warm filtered stadium brass/organ layer
+      const osc = ctx.createOscillator();
+      const lp = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f * 0.5, t);
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1600, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.085, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(lp).connect(g).connect(this.out());
+      if (this.reverbSend) g.connect(this.reverbSend);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    });
+
+    // Quick crowd cheer lift
+    if (this.noiseBuffer) {
+      const crowd = ctx.createBufferSource();
+      crowd.buffer = this.noiseBuffer;
+      const cf = ctx.createBiquadFilter();
+      cf.type = 'bandpass';
+      cf.frequency.setValueAtTime(900, now + 0.05);
+      cf.frequency.linearRampToValueAtTime(1500, now + 0.38);
+      cf.Q.value = 0.9;
+      const cg = ctx.createGain();
+      cg.gain.setValueAtTime(0.001, now + 0.05);
+      cg.gain.linearRampToValueAtTime(0.2, now + 0.18);
+      cg.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+      crowd.connect(cf).connect(cg).connect(this.out());
+      if (this.reverbSend) cg.connect(this.reverbSend);
+      crowd.start(now + 0.05, 0, 0.68);
+    }
+
+    this.vibrate([20, 18, 35]);
+  }
 }
 
 export const sound = new SoundEngine();

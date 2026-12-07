@@ -2142,3 +2142,99 @@ html, body {
   text-align: center;
   flex-shrink: 0;
 }
+
+/* ===== v2.0 STREAK PILL & SETTINGS WEATHER / UPDATE ===== */
+.streak-pill {
+  background: linear-gradient(135deg, #f97316, #dc2626);
+  color: #fef08a;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1.5px solid #facc15;
+  font-family: var(--font-display);
+  font-size: 0.76rem;
+  letter-spacing: 0.3px;
+  box-shadow: 0 2px 8px rgba(249, 115, 22, 0.45);
+}
+
+.streak-pill.hot {
+  background: linear-gradient(135deg, #facc15, #f97316, #ef4444);
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(2, 6, 23, 0.7);
+  animation: streakPulse 0.9s ease-in-out infinite;
+}
+
+@keyframes streakPulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 10px rgba(250, 204, 21, 0.65); }
+  50% { transform: scale(1.08); box-shadow: 0 0 18px rgba(250, 204, 21, 0.95); }
+}
+
+.setting-weather-row {
+  flex-direction: column;
+  align-items: stretch !important;
+  gap: 8px;
+}
+
+.weather-picker {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.weather-btn {
+  padding: 7px 6px;
+  border-radius: 10px;
+  border: 2px solid #020617;
+  background: rgba(15, 23, 42, 0.85);
+  color: #cbd5e1;
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 0.78rem;
+  cursor: pointer;
+  box-shadow: 0 2px 0 #020617;
+  transition: transform 0.1s ease, background 0.15s ease;
+}
+
+.weather-btn.active {
+  background: linear-gradient(180deg, #38bdf8, #2563eb);
+  color: #ffffff;
+  border-color: #facc15;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.32), 0 2px 0 #020617;
+}
+
+.weather-btn:active {
+  transform: translateY(2px);
+}
+
+.btn-update-app {
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 14px;
+  border: 2.5px solid #020617;
+  background: linear-gradient(180deg, #38bdf8, #0284c7);
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  letter-spacing: 0.4px;
+  cursor: pointer;
+  text-shadow: 0 1.5px 0 rgba(0, 0, 0, 0.5);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35), 0 4px 0 #020617;
+}
+
+.btn-update-app:active {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #020617;
+}
+
+.btn-update-app:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.settings-version {
+  text-align: center;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #94a3b8;
+  letter-spacing: 0.6px;
+  padding-top: 2px;
+}

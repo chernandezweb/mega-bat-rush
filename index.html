@@ -38,6 +38,7 @@
         <span class="record-crown">👑</span>
         <span>BEST: <strong id="best-distance">0m</strong></span>
         <span class="combo-pill hidden" id="combo-pill">🔥 x1</span>
+        <span class="streak-pill hidden" id="streak-pill">🔥 x2</span>
       </div>
 
       <div class="status-pills-row" id="status-pills-row">
@@ -339,9 +340,19 @@
             <span id="lbl-haptics">📳 Haptic Vibration</span>
             <input type="checkbox" id="toggle-haptics" checked />
           </label>
+          <div class="setting-row setting-weather-row">
+            <span id="lbl-weather">🌤️ Weather</span>
+            <div class="weather-picker" id="weather-picker">
+              <button type="button" class="weather-btn" data-weather="sunny">☀️ Sunny</button>
+              <button type="button" class="weather-btn" data-weather="sunset">🌅 Sunset</button>
+              <button type="button" class="weather-btn" data-weather="night">🌃 Night</button>
+            </div>
+          </div>
           <div class="settings-stats" id="settings-stats"></div>
           <button class="btn-continue hidden" id="btn-install-pwa">📲 INSTALL APP ON PHONE</button>
+          <button type="button" class="btn-update-app" id="btn-force-update">🔄 Update App</button>
           <button class="btn-danger" id="btn-reset-save">Reset All Progress</button>
+          <div class="settings-version" id="settings-version">Version v2.0</div>
         </div>
       </div>
     </div>

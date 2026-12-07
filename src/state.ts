@@ -30,8 +30,10 @@ export interface ShopItem {
   glideBonus?: number;
 }
 
+export type WeatherTheme = 'sunny' | 'sunset' | 'night';
+
 export interface GearSetBonus {
-  id: 'storm' | 'midas' | 'cosmic';
+  id: 'storm' | 'midas' | 'cosmic' | 'dragon';
   name: string;
   emoji: string;
   desc: string;
@@ -120,6 +122,11 @@ export interface GameSave {
   musicEnabled: boolean;
   hapticsEnabled: boolean;
   lang: Lang;
+  weatherTheme: WeatherTheme;
+  perfectStreak: number;
+  bestStreak: number;
+  balloonsPopped: number;
+  hoopsHit: number;
 }
 
 export const WALLS: WallDef[] = [
@@ -236,6 +243,15 @@ export const GEAR_SETS: GearSetBonus[] = [
     batId: 'bat_galaxy',
     trailId: 'trail_rainbow',
   },
+  {
+    id: 'dragon',
+    name: 'Dragon Legend Set',
+    emoji: '🐉',
+    desc: '+55% total coins, +14% launch power & blazing streak aura!',
+    helmetId: 'helmet_golden_crown',
+    batId: 'bat_dragon_katana',
+    trailId: 'trail_fireworks',
+  },
 ];
 
 export const LEAGUES: LeagueDef[] = [
@@ -325,6 +341,9 @@ export const SHOP_ITEMS: ShopItem[] = [
   { id: 'bat_magma', category: 'bats', name: 'Magma Club', emoji: '🌋', desc: '+30% swing power', cost: 50, currency: 'gems', primaryColor: 0xf97316, secondaryColor: 0x450a0a, emissive: 0xdc2626, shape: 'mace', powerBonus: 0.3 },
   { id: 'bat_gold', category: 'bats', name: 'Royal Scepter', emoji: '👑', desc: '+35% pwr +15% coins (Midas)', cost: 85, currency: 'gems', primaryColor: 0xfacc15, secondaryColor: 0x854d0e, emissive: 0xb45309, shape: 'scepter', powerBonus: 0.35, coinBonus: 0.15 },
   { id: 'bat_galaxy', category: 'bats', name: 'Void Nova', emoji: '🌌', desc: '+45% power (Cosmic Set)', cost: 140, currency: 'gems', primaryColor: 0xc084fc, secondaryColor: 0x1e1b4b, emissive: 0x9333ea, shape: 'saber', powerBonus: 0.45 },
+  { id: 'bat_pizza', category: 'bats', name: 'Pizza Paddle', emoji: '🍕', desc: '+15% swing power & +8% coins', cost: 750, currency: 'coins', primaryColor: 0xf59e0b, secondaryColor: 0xdc2626, shape: 'pizza', powerBonus: 0.15, coinBonus: 0.08 },
+  { id: 'bat_thunder', category: 'bats', name: 'Thunder Bat', emoji: '⚡', desc: '+26% swing power & +10% sweet spot', cost: 38, currency: 'gems', primaryColor: 0x38bdf8, secondaryColor: 0x0f172a, emissive: 0x0284c7, shape: 'thunder', powerBonus: 0.26, sweetSpotBonus: 0.1 },
+  { id: 'bat_dragon_katana', category: 'bats', name: 'Dragon Katana', emoji: '🐉', desc: '+50% pwr +20% coins (Dragon Set)', cost: 165, currency: 'gems', primaryColor: 0xef4444, secondaryColor: 0xfacc15, emissive: 0xdc2626, shape: 'dragon_katana', powerBonus: 0.5, coinBonus: 0.2 },
 
   // ===== HELMETS =====
   { id: 'helmet_cap', category: 'helmets', name: 'Park Cap', emoji: '🧢', desc: 'Classic baseball cap', cost: 0, currency: 'coins', primaryColor: 0x1d4ed8, secondaryColor: 0xffffff, shape: 'cap' },
@@ -334,6 +353,8 @@ export const SHOP_ITEMS: ShopItem[] = [
   { id: 'helmet_mohawk', category: 'helmets', name: 'Blaze Mohawk', emoji: '🔥', desc: '+16% power & +10% coins', cost: 24, currency: 'gems', primaryColor: 0x1e293b, secondaryColor: 0xf97316, emissive: 0xea580c, shape: 'mohawk', powerBonus: 0.16, coinBonus: 0.1 },
   { id: 'helmet_astro', category: 'helmets', name: 'Astro Dome', emoji: '👩‍🚀', desc: '+16% glide (Cosmic Set)', cost: 48, currency: 'gems', primaryColor: 0xf8fafc, secondaryColor: 0x38bdf8, emissive: 0x0284c7, shape: 'astro', glideBonus: 0.16 },
   { id: 'helmet_crown', category: 'helmets', name: 'MVP Crown', emoji: '👑', desc: '+30% coins +15% pwr (Midas)', cost: 80, currency: 'gems', primaryColor: 0xfacc15, secondaryColor: 0xef4444, emissive: 0xd97706, shape: 'crown', coinBonus: 0.3, powerBonus: 0.15 },
+  { id: 'helmet_cowboy', category: 'helmets', name: 'Slugger Hat', emoji: '🤠', desc: '+14% coin gain & +12% sweet spot', cost: 620, currency: 'coins', primaryColor: 0x92400e, secondaryColor: 0xfde68a, shape: 'cowboy', coinBonus: 0.14, sweetSpotBonus: 0.12 },
+  { id: 'helmet_golden_crown', category: 'helmets', name: 'Golden Crown', emoji: '👑', desc: '+35% coins +18% pwr (Dragon Set)', cost: 110, currency: 'gems', primaryColor: 0xfde047, secondaryColor: 0x38bdf8, emissive: 0xeab308, shape: 'crown', coinBonus: 0.35, powerBonus: 0.18 },
 
   // ===== TRAILS =====
   { id: 'trail_classic', category: 'trails', name: 'Air Streak', emoji: '💨', desc: 'Clean white wind trail', cost: 0, currency: 'coins', primaryColor: 0xffffff },
@@ -341,6 +362,8 @@ export const SHOP_ITEMS: ShopItem[] = [
   { id: 'trail_electric', category: 'trails', name: 'Volt Bolt', emoji: '⚡', desc: 'Electric cyan (Storm Set)', cost: 20, currency: 'gems', primaryColor: 0x38bdf8, emissive: 0x0284c7 },
   { id: 'trail_rainbow', category: 'trails', name: 'Prism Hyper', emoji: '🌈', desc: 'Rainbow ribbon (Cosmic Set)', cost: 50, currency: 'gems', primaryColor: 0xf472b6, emissive: 0xec4899 },
   { id: 'trail_gold', category: 'trails', name: 'Midas Dust', emoji: '✨', desc: 'Golden comet (Midas Set)', cost: 85, currency: 'gems', primaryColor: 0xfde047, emissive: 0xeab308 },
+  { id: 'trail_lightning', category: 'trails', name: 'Lightning', emoji: '⚡', desc: 'Crackling storm bolts', cost: 35, currency: 'gems', primaryColor: 0xfef08a, emissive: 0x38bdf8 },
+  { id: 'trail_fireworks', category: 'trails', name: 'Fireworks', emoji: '🎆', desc: 'Festive sparks (Dragon Set)', cost: 95, currency: 'gems', primaryColor: 0xf43f5e, emissive: 0xf59e0b },
 
   // ===== BATTER SKINS =====
   { id: 'skin_blue', category: 'skins', name: 'Park Blue', emoji: '🔵', desc: 'Original hero', cost: 0, currency: 'coins', primaryColor: 0x0ea5e9 },
@@ -348,6 +371,8 @@ export const SHOP_ITEMS: ShopItem[] = [
   { id: 'skin_violet', category: 'skins', name: 'Hyper Violet', emoji: '🟣', desc: 'Neon slugger', cost: 680, currency: 'coins', primaryColor: 0x8b5cf6 },
   { id: 'skin_gold', category: 'skins', name: 'MVP Gold', emoji: '🏆', desc: 'Shining champion', cost: 42, currency: 'gems', primaryColor: 0xfbbf24, emissive: 0x92400e },
   { id: 'skin_shadow', category: 'skins', name: 'Shadow Pro', emoji: '🥷', desc: 'Stealth obsidian', cost: 70, currency: 'gems', primaryColor: 0x1e293b, emissive: 0x38bdf8 },
+  { id: 'skin_flame_allstar', category: 'skins', name: 'Flame All-Star', emoji: '🔥', desc: 'Blazing derby legend', cost: 55, currency: 'gems', primaryColor: 0xf97316, secondaryColor: 0xfef08a, emissive: 0xdc2626 },
+  { id: 'skin_galaxy_pro', category: 'skins', name: 'Galaxy Pro', emoji: '🌌', desc: 'Starlight pro uniform', cost: 90, currency: 'gems', primaryColor: 0x4f46e5, secondaryColor: 0xe879f9, emissive: 0x7c3aed },
 ];
 
 const SAVE_KEY = 'mega_bat_rush_save_v2';
@@ -412,6 +437,11 @@ export function createDefaultSave(): GameSave {
     musicEnabled: true,
     hapticsEnabled: true,
     lang: detectDefaultLang(),
+    weatherTheme: 'sunny',
+    perfectStreak: 0,
+    bestStreak: 0,
+    balloonsPopped: 0,
+    hoopsHit: 0,
   };
 }
 
@@ -435,6 +465,26 @@ export function loadSave(): GameSave {
       missions: Array.isArray(parsed.missions) && parsed.missions.length ? parsed.missions : def.missions,
       activePowerups: parsed.activePowerups && typeof parsed.activePowerups === 'object' ? parsed.activePowerups : {},
       powerupCooldowns: parsed.powerupCooldowns && typeof parsed.powerupCooldowns === 'object' ? parsed.powerupCooldowns : {},
+      weatherTheme:
+        parsed.weatherTheme === 'sunset' || parsed.weatherTheme === 'night' || parsed.weatherTheme === 'sunny'
+          ? parsed.weatherTheme
+          : 'sunny',
+      perfectStreak:
+        typeof parsed.perfectStreak === 'number' && Number.isFinite(parsed.perfectStreak)
+          ? Math.max(0, Math.floor(parsed.perfectStreak))
+          : 0,
+      bestStreak:
+        typeof parsed.bestStreak === 'number' && Number.isFinite(parsed.bestStreak)
+          ? Math.max(0, Math.floor(parsed.bestStreak))
+          : 0,
+      balloonsPopped:
+        typeof parsed.balloonsPopped === 'number' && Number.isFinite(parsed.balloonsPopped)
+          ? Math.max(0, Math.floor(parsed.balloonsPopped))
+          : 0,
+      hoopsHit:
+        typeof parsed.hoopsHit === 'number' && Number.isFinite(parsed.hoopsHit)
+          ? Math.max(0, Math.floor(parsed.hoopsHit))
+          : 0,
     };
   } catch {
     return createDefaultSave();

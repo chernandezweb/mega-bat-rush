@@ -22,6 +22,7 @@ import {
   saveGame,
   SHOP_ITEMS,
   WALLS,
+  WeatherTheme,
 } from './state';
 import { BaseballGame, GamePhase, RunResult } from './game';
 import { sound } from './audio';
@@ -43,6 +44,7 @@ const coinPill = $('coin-pill');
 const gemPill = $('gem-pill');
 const bestDistanceEl = $('best-distance');
 const comboPill = $('combo-pill');
+const streakPill = $('streak-pill');
 const statusPillsRow = $('status-pills-row');
 const leagueChip = $('league-chip');
 const bossChip = $('boss-chip');
@@ -132,6 +134,8 @@ const selectLang = $<HTMLSelectElement>('select-lang');
 const toggleSound = $<HTMLInputElement>('toggle-sound');
 const toggleMusic = $<HTMLInputElement>('toggle-music');
 const toggleHaptics = $<HTMLInputElement>('toggle-haptics');
+const weatherButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.weather-btn'));
+const btnForceUpdate = $<HTMLButtonElement>('btn-force-update');
 
 function applyStaticLabels(): void {
   const qs = (sel: string) => document.querySelector(sel) as HTMLElement | null;
@@ -165,6 +169,12 @@ function applyStaticLabels(): void {
   set('.shop-tab[data-tab="trails"]', t('tabTrails'));
   set('.shop-tab[data-tab="skins"]', t('tabBatter'));
   set('#btn-reset-save', t('resetProgress'));
+  set('#lbl-weather', t('weatherLabel'));
+  set('.weather-btn[data-weather="sunny"]', t('weatherSunny'));
+  set('.weather-btn[data-weather="sunset"]', t('weatherSunset'));
+  set('.weather-btn[data-weather="night"]', t('weatherNight'));
+  set('#btn-force-update', t('forceUpdate'));
+  set('#settings-version', `${t('versionLabel')} v2.0`);
 
   const statLabels = document.querySelectorAll('.result-stat .r-label');
   if (statLabels[0]) statLabels[0].textContent = t('maxHeight');
@@ -277,11 +287,21 @@ function updateHUD(): void {
   const bestEl = document.getElementById('best-distance');
   if (bestEl) bestEl.textContent = `${save.bestDistance}m`;
 
-  if (save.combo >= 2) {
-    comboPill.classList.remove('hidden');
-    comboPill.textContent = `🔥 x${save.combo}`;
-  } else {
+  if (save.perfectStreak >= 2) {
+    streakPill.classList.remove('hidden');
+    streakPill.classList.toggle('hot', save.perfectStreak >= 3);
+    const pct = Math.min(50, save.perfectStreak * 10);
+    streakPill.textContent = `🔥 x${save.perfectStreak} (+${pct}%)`;
     comboPill.classList.add('hidden');
+  } else {
+    streakPill.classList.add('hidden');
+    streakPill.classList.remove('hot');
+    if (save.combo >= 2) {
+      comboPill.classList.remove('hidden');
+      comboPill.textContent = `🔥 x${save.combo}`;
+    } else {
+      comboPill.classList.add('hidden');
+    }
   }
 
   // League & Boss countdown pills
@@ -1144,20 +1164,59 @@ lbRefreshBtn.addEventListener('click', () => {
 });
 
 // ===== SETTINGS MODAL =====
+function syncWeatherButtons(): void {
+  const cur = save.weatherTheme || 'sunny';
+  weatherButtons.forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.weather === cur);
+  });
+}
+
+weatherButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const theme = (btn.dataset.weather || 'sunny') as WeatherTheme;
+    game.setWeatherTheme(theme);
+    syncWeatherButtons();
+    sound.playCoin();
+  });
+});
+
 $('btn-settings').addEventListener('click', () => {
   inputPlayerName.value = save.playerName || 'Slugger';
   selectLang.value = save.lang || 'en';
   toggleSound.checked = save.soundEnabled;
   toggleMusic.checked = save.musicEnabled;
   toggleHaptics.checked = save.hapticsEnabled;
+  syncWeatherButtons();
   settingsStatsEl.innerHTML = `
     <div><strong>Best Distance:</strong> ${save.bestDistance}m</div>
     <div><strong>League:</strong> ${getCurrentLeague(save).emoji} ${getCurrentLeague(save).name}</div>
+    <div><strong>Best Streak:</strong> 🔥 ${save.bestStreak}</div>
+    <div><strong>Aerial Targets:</strong> 🎈 ${save.balloonsPopped} • ⚡ ${save.hoopsHit}</div>
     <div><strong>Bosses Defeated:</strong> ${save.bossDefeats}</div>
     <div><strong>Walls Smashed:</strong> ${save.brokenWalls.length} / ${WALLS.length}</div>
     <div><strong>Total Swings:</strong> ${save.totalSwings} (${save.totalPerfects} Perfects)</div>
   `;
   openModal(modalSettings);
+});
+
+btnForceUpdate.addEventListener('click', async () => {
+  btnForceUpdate.disabled = true;
+  btnForceUpdate.textContent = t('updatingApp');
+  try {
+    if ('caches' in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    }
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.unregister()));
+    }
+  } catch {
+    // ignore cleanup errors and reload anyway
+  }
+  const url = new URL(window.location.href);
+  url.searchParams.set('v', String(Date.now()));
+  window.location.replace(url.toString());
 });
 
 inputPlayerName.addEventListener('change', () => {
@@ -1196,6 +1255,7 @@ $('btn-reset-save').addEventListener('click', () => {
   const fresh = createDefaultSave();
   Object.assign(save, fresh);
   saveGame(save);
+  game.setWeatherTheme(save.weatherTheme);
   game.refreshAppearance();
   game.resetToIdle(true);
   updateHUD();
@@ -1211,6 +1271,12 @@ promptUsernameIfNeeded();
 
 // ===== PWA SERVICE WORKER & INSTALL PROMPT =====
 if ('serviceWorker' in navigator) {
+  let swRefreshing = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (swRefreshing) return;
+    swRefreshing = true;
+    window.location.reload();
+  });
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   });

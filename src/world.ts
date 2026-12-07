@@ -41,11 +41,33 @@ interface Particle {
   scale: number;
 }
 
+export type WeatherTheme = 'sunny' | 'sunset' | 'night';
+
+export interface AerialHitResult {
+  kind: 'balloon' | 'hoop';
+  pos: THREE.Vector3;
+}
+
+interface AerialTarget {
+  id: number;
+  kind: 'balloon' | 'hoop';
+  mesh: THREE.Group;
+  x: number;
+  y: number;
+  z: number;
+  baseY: number;
+  radius: number;
+  triggered: boolean;
+  flashTimer: number;
+  burstColors: number[];
+}
+
 interface Chunk {
   index: number;
   zStart: number;
   group: THREE.Group;
   props: InteractiveProp[];
+  aerials: AerialTarget[];
 }
 
 export interface ArmRig {
@@ -99,6 +121,9 @@ export class GameWorld {
   private pitcherAura!: THREE.Mesh;
 
   private skyMesh!: THREE.Mesh;
+  private skyTextures: Partial<Record<WeatherTheme, THREE.CanvasTexture>> = {};
+  private weatherTheme: WeatherTheme = 'sunny';
+  private hemiLight!: THREE.HemisphereLight;
   private sunLight!: THREE.DirectionalLight;
   private chunks: Map<number, Chunk> = new Map();
   private particles: Particle[] = [];
@@ -106,6 +131,7 @@ export class GameWorld {
   private trailNodes: THREE.Mesh[] = [];
   private trailHistory: THREE.Vector3[] = [];
   private buildingMaterials: THREE.MeshStandardMaterial[] = [];
+  private balloonMaterials: THREE.MeshStandardMaterial[] = [];
   private buildingColors: number[] = [0xffffff, 0xdbeafe, 0xfef3c7, 0xfce7f3, 0xd1fae5, 0xe2e8f0];
   private signCache: Map<string, THREE.CanvasTexture> = new Map();
 
@@ -116,6 +142,10 @@ export class GameWorld {
     torus: new THREE.TorusGeometry(1.35, 0.22, 10, 22),
     pad: new THREE.CylinderGeometry(1.4, 1.6, 0.26, 18),
     barrel: new THREE.CylinderGeometry(0.62, 0.62, 1.4, 12),
+    balloonEnvelope: new THREE.SphereGeometry(1.95, 18, 16),
+    balloonNeck: new THREE.CylinderGeometry(0.95, 0.45, 0.9, 14),
+    hoopOuter: new THREE.TorusGeometry(2.3, 0.24, 12, 28),
+    hoopInner: new THREE.TorusGeometry(1.96, 0.08, 8, 24),
   };
 
   private sharedMat = {
@@ -147,6 +177,12 @@ export class GameWorld {
     headlight: new THREE.MeshStandardMaterial({ color: 0xfef9c3, emissive: 0xfef08a, emissiveIntensity: 1.0 }),
     taillight: new THREE.MeshStandardMaterial({ color: 0xfca5a5, emissive: 0xef4444, emissiveIntensity: 0.9 }),
     dronePink: new THREE.MeshStandardMaterial({ color: 0xec4899, emissive: 0xdb2777, emissiveIntensity: 0.45, roughness: 0.25 }),
+    wicker: new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.88 }),
+    rope: new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.9 }),
+    burnerGlow: new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf97316, emissiveIntensity: 1.1 }),
+    hoopGold: new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xf59e0b, emissiveIntensity: 0.72, metalness: 0.7, roughness: 0.18 }),
+    hoopCore: new THREE.MeshStandardMaterial({ color: 0xfef9c3, emissive: 0xfde047, emissiveIntensity: 1.05, roughness: 0.15 }),
+    hoopFlash: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x38bdf8, emissiveIntensity: 1.8, roughness: 0.1 }),
   };
 
   constructor(canvas: HTMLCanvasElement, save: GameSave) {
@@ -176,6 +212,7 @@ export class GameWorld {
     pmrem.dispose();
 
     this.loadStylizedTextures();
+    this.initBalloonMaterials();
     this.setupLighting();
     this.initParticlePool();
     this.createSkyDome();
@@ -201,6 +238,7 @@ export class GameWorld {
   private setupLighting(): void {
     const hemi = new THREE.HemisphereLight(0x93c5fd, 0x166534, 0.48);
     this.scene.add(hemi);
+    this.hemiLight = hemi;
 
     const sun = new THREE.DirectionalLight(0xfff7ed, 1.55);
     sun.position.set(16, 32, 18);
@@ -219,31 +257,139 @@ export class GameWorld {
     this.sunLight = sun;
   }
 
-  private createSkyDome(): void {
+  private createSkyTexture(theme: WeatherTheme): THREE.CanvasTexture {
+    const cached = this.skyTextures[theme];
+    if (cached) return cached;
+
     const canvas = document.createElement('canvas');
     canvas.width = 512;
     canvas.height = 512;
     const ctx = canvas.getContext('2d')!;
     const tile = 32;
-    for (let y = 0; y < 512; y += tile) {
-      for (let x = 0; x < 512; x += tile) {
-        const isEven = (x / tile + y / tile) % 2 === 0;
-        ctx.fillStyle = isEven ? '#4f93e8' : '#7eb6f7';
-        ctx.fillRect(x, y, tile, tile);
+
+    if (theme === 'sunny') {
+      for (let y = 0; y < 512; y += tile) {
+        for (let x = 0; x < 512; x += tile) {
+          const isEven = (x / tile + y / tile) % 2 === 0;
+          ctx.fillStyle = isEven ? '#4f93e8' : '#7eb6f7';
+          ctx.fillRect(x, y, tile, tile);
+        }
       }
+      const grad = ctx.createLinearGradient(0, 270, 0, 512);
+      grad.addColorStop(0, 'rgba(147,197,253,0)');
+      grad.addColorStop(0.7, 'rgba(147,197,253,0.45)');
+      grad.addColorStop(1, 'rgba(191,219,254,0.8)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 270, 512, 242);
+    } else if (theme === 'sunset') {
+      const grad = ctx.createLinearGradient(0, 0, 0, 512);
+      grad.addColorStop(0, '#312e81');
+      grad.addColorStop(0.32, '#9d174d');
+      grad.addColorStop(0.58, '#ea580c');
+      grad.addColorStop(0.82, '#fb923c');
+      grad.addColorStop(1, '#fde68a');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 512, 512);
+
+      // Subtle stylized sunset clouds
+      ctx.fillStyle = 'rgba(254, 215, 170, 0.16)';
+      for (let y = 120; y < 380; y += 64) {
+        for (let x = 0; x < 512; x += 128) {
+          ctx.fillRect(x + ((y / 64) % 2) * 48, y, 84, 18);
+        }
+      }
+    } else {
+      // Crisp night stadium sky with stars and subtle horizon city glow
+      const grad = ctx.createLinearGradient(0, 0, 0, 512);
+      grad.addColorStop(0, '#020617');
+      grad.addColorStop(0.48, '#0f172a');
+      grad.addColorStop(0.78, '#1e293b');
+      grad.addColorStop(1, '#1d4ed8');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 512, 512);
+
+      // Deterministic crisp twinkling stars
+      for (let i = 0; i < 140; i++) {
+        const sx = ((Math.sin(i * 127.1) * 43758.5453) % 1 + 1) % 1;
+        const sy = ((Math.sin(i * 311.7) * 43758.5453) % 1 + 1) % 1;
+        const size = i % 7 === 0 ? 3 : 2;
+        ctx.fillStyle = i % 5 === 0 ? '#bae6fd' : '#f8fafc';
+        ctx.globalAlpha = 0.45 + (i % 4) * 0.16;
+        ctx.fillRect(sx * 512, sy * 300, size, size);
+      }
+      ctx.globalAlpha = 1;
     }
-    const grad = ctx.createLinearGradient(0, 270, 0, 512);
-    grad.addColorStop(0, 'rgba(147,197,253,0)');
-    grad.addColorStop(0.7, 'rgba(147,197,253,0.45)');
-    grad.addColorStop(1, 'rgba(191,219,254,0.8)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 270, 512, 242);
 
     const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.ClampToEdgeWrapping;
-    tex.repeat.set(6, 2);
+    tex.repeat.set(theme === 'sunny' ? 6 : 2, theme === 'sunny' ? 2 : 1);
+    this.skyTextures[theme] = tex;
+    return tex;
+  }
 
+  private getWeatherPreset(theme: WeatherTheme) {
+    if (theme === 'sunset') {
+      return {
+        skyTint: 0xffedd5,
+        fogColor: 0xea580c,
+        sunColor: 0xfdba74,
+        sunIntensity: 1.42,
+        hemiSky: 0xfb923c,
+        hemiGround: 0x3f2e21,
+        hemiIntensity: 0.46,
+        envIntensity: 0.26,
+        exposure: 0.82,
+        lampIntensity: 1.25,
+        grassTint: 0xe5e7b0,
+      };
+    }
+    if (theme === 'night') {
+      return {
+        skyTint: 0xdbeafe,
+        fogColor: 0x0f172a,
+        sunColor: 0x93c5fd,
+        sunIntensity: 1.18,
+        hemiSky: 0x38bdf8,
+        hemiGround: 0x0f172a,
+        hemiIntensity: 0.42,
+        envIntensity: 0.24,
+        exposure: 0.80,
+        lampIntensity: 1.85,
+        grassTint: 0x93c5fd,
+      };
+    }
+    return {
+      skyTint: 0xffffff,
+      fogColor: 0x60a5fa,
+      sunColor: 0xfff7ed,
+      sunIntensity: 1.55,
+      hemiSky: 0x93c5fd,
+      hemiGround: 0x166534,
+      hemiIntensity: 0.48,
+      envIntensity: 0.28,
+      exposure: 0.82,
+      lampIntensity: 0.7,
+      grassTint: 0xd9f9d9,
+    };
+  }
+
+  public setWeatherTheme(theme: WeatherTheme): void {
+    this.weatherTheme = theme;
+    const preset = this.getWeatherPreset(theme);
+    const mat = this.skyMesh.material as THREE.MeshBasicMaterial;
+    mat.map = this.createSkyTexture(theme);
+    mat.color.setHex(preset.skyTint);
+    mat.needsUpdate = true;
+    this.sharedMat.grass.color.setHex(preset.grassTint);
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.color.setHex(preset.fogColor);
+    }
+  }
+
+  private createSkyDome(): void {
+    const tex = this.createSkyTexture('sunny');
     const skyGeo = new THREE.SphereGeometry(700, 24, 16);
     const skyMat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false });
     this.skyMesh = new THREE.Mesh(skyGeo, skyMat);
@@ -304,6 +450,41 @@ export class GameWorld {
     this.buildingMaterials = this.buildingColors.map(
       (tint) => new THREE.MeshStandardMaterial({ map: bldgTex, color: tint, roughness: 0.42, metalness: 0.12 })
     );
+  }
+
+  private initBalloonMaterials(): void {
+    const palettes: [string, string, string][] = [
+      ['#ef4444', '#ffffff', '#facc15'],
+      ['#06b6d4', '#fde047', '#f97316'],
+      ['#a855f7', '#34d399', '#fb7185'],
+      ['#ec4899', '#38bdf8', '#facc15'],
+    ];
+    this.balloonMaterials = palettes.map(([c1, c2, c3]) => {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 128;
+      const ctx = c.getContext('2d')!;
+      const stripes = 12;
+      const w = 256 / stripes;
+      const cols = [c1, c2, c3];
+      for (let i = 0; i < stripes; i++) {
+        ctx.fillStyle = cols[i % cols.length];
+        ctx.fillRect(i * w, 0, w + 1, 128);
+      }
+      // Crisp horizontal decorative equatorial band
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 56, 256, 16);
+      ctx.fillStyle = c1;
+      ctx.fillRect(0, 60, 256, 8);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return new THREE.MeshStandardMaterial({
+        map: tex,
+        roughness: 0.42,
+        metalness: 0.05,
+      });
+    });
   }
 
   private initParticlePool(): void {
@@ -643,8 +824,9 @@ export class GameWorld {
     });
 
     const shape = item.shape || 'cap';
+    const idLower = (item.id || '').toLowerCase();
 
-    if (shape === 'crown') {
+    if (shape === 'crown' || idLower.includes('crown')) {
       const band = new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.35, 0.2, 16), primary);
       band.position.y = 0.26;
       g.add(band);
@@ -657,6 +839,39 @@ export class GameWorld {
         gem.position.set(Math.cos(angle) * 0.35, 0.28, Math.sin(angle) * 0.35);
         g.add(gem);
       }
+      return g;
+    }
+
+    if (shape === 'cowboy' || idLower.includes('cowboy')) {
+      // Wide sculpted cowboy slugger brim (curved upward slightly on left/right sides)
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.65, 0.055, 22), primary);
+      brim.scale.set(1.08, 1.0, 1.24);
+      brim.position.y = 0.16;
+      brim.castShadow = true;
+      g.add(brim);
+
+      for (const side of [-1, 1]) {
+        const curl = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 0.72), primary);
+        curl.position.set(side * 0.56, 0.22, 0);
+        curl.rotation.z = side * 0.48;
+        g.add(curl);
+      }
+
+      // Pinched crown top
+      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.37, 0.34, 16), primary);
+      crown.position.y = 0.34;
+      crown.castShadow = true;
+      g.add(crown);
+
+      // Contrasting hatband + shiny front badge
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.355, 0.365, 0.085, 16), secondary);
+      band.position.y = 0.22;
+      g.add(band);
+
+      const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.065, 0), this.sharedMat.ringGold);
+      star.scale.set(1.0, 1.0, 0.45);
+      star.position.set(0, 0.24, 0.36);
+      g.add(star);
       return g;
     }
 
@@ -755,8 +970,103 @@ export class GameWorld {
     g.add(handle);
 
     const shape = item.shape || 'classic';
+    const idLower = (item.id || '').toLowerCase();
 
-    if (shape === 'hammer') {
+    if (shape === 'thunder' || (idLower.includes('thunder') && shape !== 'hammer')) {
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.06, 1.08, 12), barrelMat);
+      core.position.y = 1.1;
+      core.castShadow = true;
+      g.add(core);
+
+      const boltMat = new THREE.MeshStandardMaterial({
+        color: 0xfef08a,
+        emissive: 0x38bdf8,
+        emissiveIntensity: 0.95,
+        roughness: 0.2,
+        metalness: 0.3,
+      });
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2;
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.42, 0.16), boltMat);
+        fin.position.set(Math.cos(a) * 0.13, 0.92 + i * 0.26, Math.sin(a) * 0.13);
+        fin.rotation.y = -a;
+        fin.rotation.z = 0.28;
+        g.add(fin);
+      }
+      const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), boltMat);
+      orb.position.y = 1.72;
+      g.add(orb);
+    } else if (shape === 'pizza' || idLower.includes('pizza')) {
+      // Wooden pizza peel paddle with a crispy pepperoni pizza on top!
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0xd9a066, roughness: 0.72 });
+      const sauceMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 });
+      const cheeseMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.42 });
+      const pepMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.45 });
+
+      const paddle = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.07, 18), woodMat);
+      paddle.rotation.x = Math.PI / 2;
+      paddle.position.set(0, 1.12, 0);
+      paddle.castShadow = true;
+      g.add(paddle);
+
+      const sauce = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.085, 16), sauceMat);
+      sauce.rotation.x = Math.PI / 2;
+      sauce.position.set(0, 1.12, 0);
+      g.add(sauce);
+
+      const cheese = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.095, 16), cheeseMat);
+      cheese.rotation.x = Math.PI / 2;
+      cheese.position.set(0, 1.12, 0);
+      g.add(cheese);
+
+      const pepCoords: [number, number][] = [
+        [0, 0.12],
+        [-0.13, -0.05],
+        [0.13, -0.04],
+        [0, -0.15],
+        [-0.1, 0.11],
+      ];
+      for (const [px, py] of pepCoords) {
+        const pep = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.11, 10), pepMat);
+        pep.rotation.x = Math.PI / 2;
+        pep.position.set(px, 1.12 + py, 0);
+        g.add(pep);
+      }
+    } else if (
+      shape === 'dragon_katana' ||
+      shape === 'katana' ||
+      idLower.includes('katana') ||
+      idLower.includes('dragon')
+    ) {
+      // Ornate golden tsuba handguard + sleek glowing dragon katana blade!
+      const tsuba = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.055, 14), this.sharedMat.ringGold);
+      tsuba.position.y = 0.62;
+      g.add(tsuba);
+
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.045, 1.24, 0.15), barrelMat);
+      blade.position.set(0, 1.26, 0.02);
+      blade.rotation.x = -0.04;
+      blade.castShadow = true;
+      g.add(blade);
+
+      const edgeGlow = new THREE.Mesh(
+        new THREE.BoxGeometry(0.052, 1.22, 0.04),
+        new THREE.MeshStandardMaterial({
+          color: item.secondaryColor ?? 0xf97316,
+          emissive: item.emissive || 0xf97316,
+          emissiveIntensity: 0.9,
+          roughness: 0.2,
+        })
+      );
+      edgeGlow.position.set(0, 1.26, 0.085);
+      edgeGlow.rotation.x = -0.04;
+      g.add(edgeGlow);
+
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.22, 4), barrelMat);
+      tip.position.set(0, 1.98, 0.05);
+      tip.scale.set(0.55, 1, 1);
+      g.add(tip);
+    } else if (shape === 'hammer') {
       const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.055, 0.9, 10), gripMat);
       shaft.position.y = 0.9;
       g.add(shaft);
@@ -929,7 +1239,11 @@ export class GameWorld {
 
     // Re-skin batter's pinstripe baseball jersey to match selected team uniform!
     const jerseyMat = this.batter.torsoMesh.material as THREE.MeshStandardMaterial;
-    jerseyMat.map = this.createJerseyTexture(skin.primaryColor, '99', skin.id === 'skin_shadow');
+    const isDarkSkin =
+      skin.id === 'skin_shadow' ||
+      skin.id.toLowerCase().includes('galaxy') ||
+      skin.id.toLowerCase().includes('shadow');
+    jerseyMat.map = this.createJerseyTexture(skin.primaryColor, '99', isDarkSkin);
     jerseyMat.needsUpdate = true;
 
     // Subtle muscle scaling
@@ -1304,10 +1618,20 @@ export class GameWorld {
 
   public updateBiomeVisuals(distance: number): void {
     const b = this.getBiomeInfo(distance);
-    (this.skyMesh.material as THREE.MeshBasicMaterial).color.lerp(new THREE.Color(b.skyTint), 0.05);
-    this.sharedMat.grass.color.lerp(new THREE.Color(b.grassColor), 0.05);
+    const preset = this.getWeatherPreset(this.weatherTheme);
+    const targetSky = new THREE.Color(this.weatherTheme === 'sunny' ? b.skyTint : preset.skyTint);
+    const targetGrass = new THREE.Color(this.weatherTheme === 'sunny' ? b.grassColor : preset.grassTint);
+    const targetFog = new THREE.Color(this.weatherTheme === 'sunny' ? b.fogColor : preset.fogColor);
+
+    if (this.weatherTheme !== 'sunny') {
+      targetFog.lerp(new THREE.Color(b.fogColor), 0.18);
+      targetGrass.lerp(new THREE.Color(b.grassColor), 0.22);
+    }
+
+    (this.skyMesh.material as THREE.MeshBasicMaterial).color.lerp(targetSky, 0.06);
+    this.sharedMat.grass.color.lerp(targetGrass, 0.06);
     if (this.scene.fog instanceof THREE.Fog) {
-      this.scene.fog.color.lerp(new THREE.Color(b.fogColor), 0.05);
+      this.scene.fog.color.lerp(targetFog, 0.06);
     }
   }
 
@@ -1344,6 +1668,7 @@ export class GameWorld {
     const zCenter = zStart - CHUNK_LEN / 2;
     const group = new THREE.Group();
     const props: InteractiveProp[] = [];
+    const aerials: AerialTarget[] = [];
 
     const walk = new THREE.Mesh(this.sharedGeo.box, this.sharedMat.walkway);
     walk.scale.set(5.6, 0.2, CHUNK_LEN);
@@ -1569,9 +1894,179 @@ export class GameWorld {
           baseY: dy,
         });
       }
+
+      // Colorful Striped Hot Air Balloon floating high along the avenue (y = 13..26m, x = -9..9m)
+      if (index >= 2 && index % 2 === 0) {
+        const bz = zStart - 10 - rand(91) * 20;
+        const bx = (rand(97) - 0.5) * 18;
+        const by = 13 + rand(101) * 13;
+        const variantIdx = Math.floor(rand(107) * this.balloonMaterials.length);
+        const balloonGroup = this.buildHotAirBalloon(variantIdx);
+        balloonGroup.position.set(bx, by, bz);
+        group.add(balloonGroup);
+        const paletteColors = [
+          [0xef4444, 0xffffff, 0xfacc15],
+          [0x06b6d4, 0xfde047, 0xf97316],
+          [0xa855f7, 0x34d399, 0xfb7185],
+          [0xec4899, 0x38bdf8, 0xfacc15],
+        ][variantIdx % 4];
+        aerials.push({
+          id: propIdCounter++,
+          kind: 'balloon',
+          mesh: balloonGroup,
+          x: bx,
+          y: by,
+          z: bz,
+          baseY: by,
+          radius: 2.85,
+          triggered: false,
+          flashTimer: 0,
+          burstColors: paletteColors,
+        });
+      }
+
+      // Golden Aerial Boost Hoop spinning in mid-air (y = 8..20m, x = -8..8m)
+      if (index >= 1 && index % 2 === 1) {
+        const hz = zStart - 12 - rand(109) * 18;
+        const hx = (rand(113) - 0.5) * 16;
+        const hy = 8 + rand(127) * 12;
+        const hoopGroup = this.buildAerialHoop();
+        hoopGroup.position.set(hx, hy, hz);
+        group.add(hoopGroup);
+        aerials.push({
+          id: propIdCounter++,
+          kind: 'hoop',
+          mesh: hoopGroup,
+          x: hx,
+          y: hy,
+          z: hz,
+          baseY: hy,
+          radius: 2.65,
+          triggered: false,
+          flashTimer: 0,
+          burstColors: [0xfacc15, 0x38bdf8, 0xfef08a],
+        });
+      }
     }
 
-    return { index, zStart, group, props };
+    return { index, zStart, group, props, aerials };
+  }
+
+  private buildHotAirBalloon(variantIdx: number): THREE.Group {
+    const g = new THREE.Group();
+    const mat = this.balloonMaterials[variantIdx % this.balloonMaterials.length];
+
+    // Striped teardrop balloon envelope
+    const envelope = new THREE.Mesh(this.sharedGeo.balloonEnvelope, mat);
+    envelope.scale.set(1.0, 1.18, 1.0);
+    envelope.position.y = 0.85;
+    g.add(envelope);
+
+    // Tapered lower skirt / neck
+    const neck = new THREE.Mesh(this.sharedGeo.balloonNeck, mat);
+    neck.position.y = -0.95;
+    g.add(neck);
+
+    // Warm flame burner glow inside mouth
+    const burner = new THREE.Mesh(this.sharedGeo.sphere, this.sharedMat.burnerGlow);
+    burner.scale.setScalar(0.3);
+    burner.position.y = -1.35;
+    g.add(burner);
+
+    // 4 rigging ropes connecting envelope to wicker basket
+    for (const rx of [-0.36, 0.36]) {
+      for (const rz of [-0.36, 0.36]) {
+        const rope = new THREE.Mesh(this.sharedGeo.cyl, this.sharedMat.rope);
+        rope.scale.set(0.035, 0.95, 0.035);
+        rope.position.set(rx, -1.78, rz);
+        g.add(rope);
+      }
+    }
+
+    // Wicker passenger basket
+    const basket = new THREE.Mesh(this.sharedGeo.box, this.sharedMat.wicker);
+    basket.scale.set(0.95, 0.78, 0.95);
+    basket.position.y = -2.35;
+    g.add(basket);
+
+    const rim = new THREE.Mesh(this.sharedGeo.box, this.sharedMat.benchWood);
+    rim.scale.set(1.04, 0.14, 1.04);
+    rim.position.y = -1.96;
+    g.add(rim);
+
+    return g;
+  }
+
+  private buildAerialHoop(): THREE.Group {
+    const g = new THREE.Group();
+
+    const outer = new THREE.Mesh(this.sharedGeo.hoopOuter, this.sharedMat.hoopGold);
+    outer.name = 'hoopOuter';
+    g.add(outer);
+
+    const inner = new THREE.Mesh(this.sharedGeo.hoopInner, this.sharedMat.hoopCore);
+    inner.name = 'hoopInner';
+    g.add(inner);
+
+    // 4 glowing diamond boost chevrons around the perimeter
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const fin = new THREE.Mesh(this.sharedGeo.box, this.sharedMat.hoopCore);
+      fin.scale.set(0.32, 0.52, 0.24);
+      fin.position.set(Math.cos(a) * 2.55, Math.sin(a) * 2.55, 0);
+      fin.rotation.z = a + Math.PI / 4;
+      g.add(fin);
+    }
+
+    return g;
+  }
+
+  public checkAerialHits(ballPos: THREE.Vector3, ballRadius = 0.22): AerialHitResult | null {
+    const idx = Math.floor(-ballPos.z / CHUNK_LEN);
+    for (let i = idx - 1; i <= idx + 1; i++) {
+      const chunk = this.chunks.get(i);
+      if (!chunk) continue;
+      for (const a of chunk.aerials) {
+        if (a.triggered) continue;
+
+        if (a.kind === 'balloon') {
+          const dx = ballPos.x - a.x;
+          const dy = ballPos.y - (a.y + 0.35);
+          const dz = ballPos.z - a.z;
+          const hitDist = a.radius + ballRadius;
+          if (dx * dx + dy * dy + dz * dz <= hitDist * hitDist) {
+            a.triggered = true;
+            a.mesh.visible = false;
+            const pos = new THREE.Vector3(a.x, a.y + 0.35, a.z);
+            for (const c of a.burstColors) {
+              this.spawnBurst(pos, c, 8, 12);
+            }
+            this.triggerShockwave(pos, a.burstColors[0] ?? 0xfacc15);
+            return { kind: 'balloon', pos };
+          }
+        } else {
+          // Golden Aerial Boost Hoop: check plane pass-through + radial opening
+          const dz = Math.abs(ballPos.z - a.z);
+          if (dz <= 1.9 + ballRadius) {
+            const radial = Math.hypot(ballPos.x - a.x, ballPos.y - a.y);
+            if (radial <= a.radius + ballRadius) {
+              a.triggered = true;
+              a.flashTimer = 0.55;
+              const outer = a.mesh.getObjectByName('hoopOuter') as THREE.Mesh | undefined;
+              const inner = a.mesh.getObjectByName('hoopInner') as THREE.Mesh | undefined;
+              if (outer) outer.material = this.sharedMat.hoopFlash;
+              if (inner) inner.material = this.sharedMat.hoopFlash;
+              const pos = new THREE.Vector3(a.x, a.y, a.z);
+              this.spawnBurst(pos, 0xfacc15, 14, 12);
+              this.spawnBurst(pos, 0x38bdf8, 10, 10);
+              this.triggerShockwave(pos, 0xfacc15);
+              return { kind: 'hoop', pos };
+            }
+          }
+        }
+      }
+    }
+    return null;
   }
 
   private buildDetailedCar(variant: 'taxi' | 'sports' | 'police'): THREE.Group {
@@ -1760,6 +2255,19 @@ export class GameWorld {
     this.sunLight.position.set(16, 32, focusZ + 18);
     this.sunLight.target.position.set(0, 0, focusZ - 10);
 
+    // Smoothly transition lighting, exposure & streetlamps for active WeatherTheme (never washed out!)
+    const preset = this.getWeatherPreset(this.weatherTheme);
+    const lerpRate = Math.min(1, dt * 4.5);
+    this.sunLight.color.lerp(new THREE.Color(preset.sunColor), lerpRate);
+    this.sunLight.intensity += (preset.sunIntensity - this.sunLight.intensity) * lerpRate;
+    this.hemiLight.color.lerp(new THREE.Color(preset.hemiSky), lerpRate);
+    this.hemiLight.groundColor.lerp(new THREE.Color(preset.hemiGround), lerpRate);
+    this.hemiLight.intensity += (preset.hemiIntensity - this.hemiLight.intensity) * lerpRate;
+    this.scene.environmentIntensity += (preset.envIntensity - this.scene.environmentIntensity) * lerpRate;
+    this.renderer.toneMappingExposure += (preset.exposure - this.renderer.toneMappingExposure) * lerpRate;
+    this.sharedMat.lampGlow.emissiveIntensity +=
+      (preset.lampIntensity - this.sharedMat.lampGlow.emissiveIntensity) * lerpRate;
+
     for (const chunk of this.chunks.values()) {
       for (const p of chunk.props) {
         if (p.triggered) continue;
@@ -1774,6 +2282,29 @@ export class GameWorld {
           p.y = p.baseY + Math.sin(time * 3.0 + p.id) * 0.75;
           p.mesh.position.y = p.y;
           p.mesh.rotation.y = time * 2.6;
+        }
+      }
+
+      for (const a of chunk.aerials) {
+        if (a.kind === 'balloon') {
+          if (a.triggered) continue;
+          a.y = a.baseY + Math.sin(time * 1.55 + a.id) * 0.9;
+          a.mesh.position.y = a.y;
+          a.mesh.rotation.y = Math.sin(time * 0.65 + a.id) * 0.35;
+        } else {
+          a.mesh.rotation.z = time * 1.85 + a.id;
+          if (a.flashTimer > 0) {
+            a.flashTimer = Math.max(0, a.flashTimer - dt);
+            const pulse = 1 + Math.sin((1 - a.flashTimer / 0.55) * Math.PI) * 0.38;
+            a.mesh.scale.setScalar(pulse);
+            if (a.flashTimer === 0) {
+              const outer = a.mesh.getObjectByName('hoopOuter') as THREE.Mesh | undefined;
+              const inner = a.mesh.getObjectByName('hoopInner') as THREE.Mesh | undefined;
+              if (outer) outer.material = this.sharedMat.hoopGold;
+              if (inner) inner.material = this.sharedMat.hoopCore;
+              a.mesh.scale.setScalar(1);
+            }
+          }
         }
       }
     }

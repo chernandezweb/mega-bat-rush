@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mega-bat-rush-v3';
+const CACHE_NAME = 'mega-bat-rush-v2.0';
 const PRECACHE = [
   './',
   './index.html',
